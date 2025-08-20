@@ -1,0 +1,79 @@
+# Docker Compose configuration for RAG System
+
+services:
+  rag-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: rag-system-api
+    ports:
+      - "8000:8000"
+    environment:
+      # Application settings
+      - HOST=0.0.0.0
+      - PORT=8000
+      - DEBUG=false
+      - LOG_LEVEL=info
+      
+      # Groq API configuration (set these in .env file)
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GROQ_MODEL=${GROQ_MODEL:-llama3-8b-8192}
+      - TEXT_EMBEDDING_MODEL=${TEXT_EMBEDDING_MODEL:-text-embedding-3-large}
+      
+      # RAG system configuration
+      - EMBEDDING_DIMENSION=${EMBEDDING_DIMENSION:-3072}
+      - CHUNK_SIZE=${CHUNK_SIZE:-1000}
+      - CHUNK_OVERLAP=${CHUNK_OVERLAP:-200}
+      - TOP_K_RETRIEVAL=${TOP_K_RETRIEVAL:-5}
+      - SIMILARITY_THRESHOLD=${SIMILARITY_THRESHOLD:-0.6}
+      - MAX_TOKENS=${MAX_TOKENS:-1000}
+      - TEMPERATURE=${TEMPERATURE:-0.1}
+      
+      # Storage paths
+      - DOCUMENTS_PATH=/app/data/documents
+      - VECTOR_STORE_PATH=/app/data/vector_store
+      - VECTOR_DB_TYPE=FAISS
+    volumes:
+      # Mount document directory for easy document management
+      - ./data/documents:/app/data/documents:ro
+      # Mount vector store for persistence
+      - ./data/vector_store:/app/data/vector_store
+      # Optional: Mount logs directory
+      - ./logs:/app/logs
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - rag-network
+
+  # Optional: Add a reverse proxy (nginx) for production
+  nginx:
+    image: nginx:alpine
+    container_name: rag-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro  # For SSL certificates
+    depends_on:
+      - rag-api
+    restart: unless-stopped
+    networks:
+      - rag-network
+    profiles:
+      - production  # Only start with --profile production
+
+networks:
+  rag-network:
+    driver: bridge
+
+volumes:
+  vector_store_data:
+    driver: local
+  documents_data:
+    driver: local
